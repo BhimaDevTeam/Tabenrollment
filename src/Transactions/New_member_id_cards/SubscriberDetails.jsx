@@ -8,6 +8,45 @@ import { setIsMinorDisable } from "../../redux/customer/customerSlice";
 import { PincodeAPI } from "../../apiurl";
 import { searchSingaporePostal } from "../../utlis/oneMapUtils";
 
+const INDIAN_STATES = [
+  "Andaman and Nicobar Islands",
+  "Andhra Pradesh",
+  "Arunachal Pradesh",
+  "Assam",
+  "Bihar",
+  "Chandigarh",
+  "Chhattisgarh",
+  "Dadra and Nagar Haveli and Daman and Diu",
+  "Delhi",
+  "Goa",
+  "Gujarat",
+  "Haryana",
+  "Himachal Pradesh",
+  "Jammu and Kashmir",
+  "Jharkhand",
+  "Karnataka",
+  "Kerala",
+  "Ladakh",
+  "Lakshadweep",
+  "Madhya Pradesh",
+  "Maharashtra",
+  "Manipur",
+  "Meghalaya",
+  "Mizoram",
+  "Nagaland",
+  "Odisha",
+  "Puducherry",
+  "Punjab",
+  "Rajasthan",
+  "Sikkim",
+  "Tamil Nadu",
+  "Telangana",
+  "Tripura",
+  "Uttar Pradesh",
+  "Uttarakhand",
+  "West Bengal",
+];
+
 const Subscriberdetails = ({
   setSubscriberData,
   phoneNo,
@@ -50,6 +89,7 @@ const Subscriberdetails = ({
   const [age, setAge] = useState(false);
   const [area, setArea] = useState("");
   const [addressInput, setAddressInput] = useState("");
+  const [isManualLocation, setIsManualLocation] = useState(false);
   const sanitizeDob = (dob) => {
     if (!dob || typeof dob !== "string") return "";
     const trimmed = dob.trim();
@@ -301,12 +341,16 @@ const Subscriberdetails = ({
 
     try {
       const response = await fetch(`${PincodeAPI}/${pinCode}`);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
       const data = await response.json();
-      if (data[0].Status === "Success") {
+      if (data?.[0]?.Status === "Success" && Array.isArray(data?.[0]?.PostOffice) && data[0].PostOffice.length > 0) {
         const postOfficeData = data[0].PostOffice;
         const areaName = postOfficeData.map((office) => office.Name);
         const state = postOfficeData[0].State;
         const city = postOfficeData[0].District;
+        setIsManualLocation(false);
         setFormData((prevFormData) => ({
           ...prevFormData,
           area: prevFormData.area, // Preserve existing area if multiple
@@ -315,6 +359,7 @@ const Subscriberdetails = ({
         }));
         setAreas(areaName); // Populate cities in case of multiple cities
       } else {
+        setIsManualLocation(true);
         setErrors((prevErrors) => ({
           ...prevErrors,
           pinCode: "Invalid pin code",
@@ -326,6 +371,11 @@ const Subscriberdetails = ({
       }
     } catch (error) {
       console.error("Error fetching pin code details:", error);
+      setIsManualLocation(true);
+      setAreas([]);
+      clearError("state");
+      clearError("city");
+      clearError("area");
     }
   };
 
@@ -346,6 +396,7 @@ const Subscriberdetails = ({
       if (value.length === 6) {
         fetchPinCodeDetails(value);
       } else {
+        setIsManualLocation(false);
         clearError("pinCode");
         if (!isSingapore) {
           clearError("city");
@@ -500,8 +551,8 @@ const Subscriberdetails = ({
         ...prevData,
         area: areaValue,
       }));
-      // If address is empty, populate with selected area
-      if (!addressInput || !addressInput.trim()) {
+      // If address is empty, populate with selected area (only in dropdown mode)
+      if (!isManualLocation && (!addressInput || !addressInput.trim())) {
         setAddressInput(areaValue);
       }
     }
@@ -780,33 +831,48 @@ const Subscriberdetails = ({
                   {errorValidate.pinCode}
                 </Form.Text>
               )}
+              {isManualLocation && !isSingapore && (
+                <Form.Text className="text-muted" style={{ display: "block", fontSize: "12px" }}>
+                  Pincode lookup unavailable. Please enter Area, City, and select State manually.
+                </Form.Text>
+              )}
             </Form.Group>
           </Col>
           <Col md={6}>
             <Form.Group controlId="formCity" className="form-group">
               <Form.Label className="form-label">Area*: </Form.Label>
-              <Form.Select
-                key={formData.area || area}
-                value={formData.area || area || ""}
-                disabled={isSingapore ? false : Boolean(area)}
-                onChange={(e) => handleAreaChange(e)}
-              >
-                {area ? (
-                  <option value={area}>{area}</option>
-                ) : (
-                  <>
-                    {" "}
-                    <option value={""} hidden>Select the area</option>
-                    {areaName?.map((e) => {
-                      return (
-                        <option value={e} key={e}>
-                          {e}
-                        </option>
-                      );
-                    })}
-                  </>
-                )}
-              </Form.Select>
+              {isManualLocation && !isSingapore && !area ? (
+                <Form.Control
+                  type="text"
+                  placeholder="Enter area"
+                  value={formData.area || ""}
+                  onChange={handleAreaChange}
+                  className="form-control custom-placeholder"
+                />
+              ) : (
+                <Form.Select
+                  key={formData.area || area}
+                  value={formData.area || area || ""}
+                  disabled={isSingapore ? false : Boolean(area)}
+                  onChange={(e) => handleAreaChange(e)}
+                >
+                  {area ? (
+                    <option value={area}>{area}</option>
+                  ) : (
+                    <>
+                      {" "}
+                      <option value={""} hidden>Select the area</option>
+                      {areaName?.map((e) => {
+                        return (
+                          <option value={e} key={e}>
+                            {e}
+                          </option>
+                        );
+                      })}
+                    </>
+                  )}
+                </Form.Select>
+              )}
               {errorValidate.area && (
                 <Form.Text className="text-danger">
                   {errorValidate.area}
@@ -821,11 +887,16 @@ const Subscriberdetails = ({
               <Form.Label className="form-label">City*:</Form.Label>
               <Form.Control
                 type="text"
-                value={formData.city} // Automatically filled by API
+                placeholder={isManualLocation && !isSingapore ? "Enter city" : ""}
+                value={formData.city}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setFormData((prev) => ({ ...prev, city: val }));
+                  setFlag((prevFlag) => ({ ...prevFlag, city: true }));
+                  clearError("city");
+                }}
                 className="form-control"
-                disabled
-
-              // onFocus={handleFocusOnPinCode}
+                disabled={!(isManualLocation && !isSingapore)}
               />
               {errorValidate.city && (
                 <Form.Text className="text-danger">
@@ -837,13 +908,33 @@ const Subscriberdetails = ({
           <Col md={6}>
             <Form.Group controlId="formState" className="form-group">
               <Form.Label className="form-label">State*:</Form.Label>
-              <Form.Control
-                type="text"
-                value={formData.state} // Automatically filled by API
-                className="form-control"
-                disabled
-                required
-              />
+              {isManualLocation && !isSingapore ? (
+                <Form.Select
+                  value={formData.state || ""}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFormData((prev) => ({ ...prev, state: val }));
+                    setFlag((prevFlag) => ({ ...prevFlag, state: true }));
+                    clearError("state");
+                  }}
+                  required
+                >
+                  <option value="" hidden>Select the state</option>
+                  {INDIAN_STATES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </Form.Select>
+              ) : (
+                <Form.Control
+                  type="text"
+                  value={formData.state} // Automatically filled by API
+                  className="form-control"
+                  disabled
+                  required
+                />
+              )}
               {errorValidate.state && (
                 <Form.Text className="text-danger">
                   {errorValidate.state}
